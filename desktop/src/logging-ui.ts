@@ -1,3 +1,4 @@
+import {DayRollover} from './day-rollover';
 import {themes, currentTheme, applyTheme} from './theme';
 import {enhanceEventSetup} from './event-setup';
 import {systemFormatsReady, systemDate, systemTime, systemDateTime} from './system-format';
@@ -1424,3 +1425,24 @@ document.addEventListener('click',event=>{
 document.addEventListener('keydown',event=>{
     if(event.key==='Escape')root.querySelectorAll<HTMLDetailsElement>('.all-events-menu[open]').forEach(menu=>{menu.open=false;menu.querySelector<HTMLElement>('summary')?.focus();});
 });
+
+const dayRollover = new DayRollover(localDate());
+function checkDayRollover() {
+    const today = dayRollover.observe(localDate());
+    if (!today || document.visibilityState !== 'visible' || !document.hasFocus()
+        || !state.account || !root.querySelector('.logging-main')
+        || document.querySelector('dialog[open]')) return;
+    if (page === 'day' && date === today) { dayRollover.dismiss(); return; }
+    dayRollover.dismiss();
+    const prompt = dialog('Start a new day?',
+        `<p>It’s now ${esc(systemDate(today, {weekday:'long', month:'long', day:'numeric'}))}. Move the daily log to today?</p>`,
+        async () => { date = localDate(); page = 'day'; render(); }, 'Go to today');
+    prompt.querySelector('[data-cancel]')!.textContent = 'Stay on this day';
+    const main = root.querySelector('.logging-main')!.getBoundingClientRect();
+    prompt.style.maxWidth = `${Math.max(280, main.width - 32)}px`;
+    prompt.style.marginLeft = `${Math.max(16, main.left + (main.width - prompt.getBoundingClientRect().width) / 2)}px`;
+}
+// Focus also catches a suspended/minimized webview whose timers paused overnight.
+setInterval(checkDayRollover, 1000);
+window.addEventListener('focus', checkDayRollover);
+document.addEventListener('visibilitychange', checkDayRollover);
