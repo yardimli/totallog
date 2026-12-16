@@ -245,12 +245,31 @@ enum Keychain {
             if b.text("log_date").isEmpty { b["log_date"] = .string(String(logs.first { $0.recordID == b.text("daily_log_id") }?.text("log_date").prefix(10) ?? "")) }
             return b
         }
+        func eventTime(_ day: String, _ time: String) -> JSONValue {
+            let formatter = DateFormatter()
+            formatter.locale = Locale(identifier: "en_US_POSIX")
+            formatter.dateFormat = "yyyy-MM-dd HH:mm"
+            guard let date = formatter.date(from: day + " " + time) else { return .null }
+            return .string(Dates.stamp(date))
+        }
         for op in disk.operations where op.kind == "events.create" {
             let definition = records("tasks").first { $0.recordID == resolved(op.data.text("task_definition_id")) } ?? [:]
-            blocks.append(["id": .string(op.id), "type": .string("event"), "emoji": .string(definition.text("emoji")), "log_date": op.data["log_date"] ?? .null, "pending": .bool(true), "task_event": .object(["task_definition_id": .string(resolved(op.data.text("task_definition_id"))), "scheduled_time": op.data["scheduled_time"] ?? .null, "task_name": .string(definition.text("name")), "selected_value": op.data["value"] ?? .null])])
+            blocks.append(["id": .string(op.id), "type": .string("event"), "occurred_at": eventTime(op.data.text("log_date"), op.data.text("occurred_at")), "content": op.data["notes"] ?? .null, "emoji": .string(definition.text("emoji")), "log_date": op.data["log_date"] ?? .null, "pending": .bool(true), "task_event": .object(["id": .string(op.id), "quantity": op.data["quantity"] ?? .number(1), "task_definition_id": .string(resolved(op.data.text("task_definition_id"))), "scheduled_time": op.data["scheduled_time"] ?? .null, "task_name": .string(definition.text("name")), "selected_value": op.data["value"] ?? .null])])
         }
         for op in disk.operations where op.kind == "events.update" {
-            if let i = blocks.firstIndex(where: { $0["task_event"]?.object.recordID == resolved(op.target_id) }) { blocks[i]["content"] = op.data["notes"]; blocks[i]["emoji"] = op.data["emoji"]; blocks[i]["pending"] = .bool(true) }
+            if let i = blocks.firstIndex(where: { $0["task_event"]?.object.recordID == resolved(op.target_id) }) {
+                if let quantity = op.data["quantity"], var event = blocks[i]["task_event"]?.object {
+                    event["quantity"] = quantity
+                    blocks[i]["task_event"] = .object(event)
+                }
+                if let notes = op.data["notes"] { blocks[i]["content"] = notes }
+                if let emoji = op.data["emoji"] { blocks[i]["emoji"] = emoji }
+                if let time = op.data["occurred_at"] {
+                    let stamp = eventTime(blocks[i].text("log_date"), time.text)
+                    blocks[i]["occurred_at"] = stamp
+                }
+                blocks[i]["pending"] = .bool(true)
+            }
         }
         return blocks.filter { day == nil || $0.text("log_date") == day }.sorted { $0.text("occurred_at") < $1.text("occurred_at") }
     }

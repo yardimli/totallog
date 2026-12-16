@@ -58,10 +58,10 @@ class DayLogController extends Controller
         if ($request->user()->is_guest) {
             $tasks = collect();
         }
-        $counts = $log->taskEvents()->selectRaw('task_definition_id, count(*) as total')->groupBy('task_definition_id')->pluck('total', 'task_definition_id');
+        $counts = $log->taskEvents()->selectRaw('task_definition_id, SUM(quantity) as total')->groupBy('task_definition_id')->pluck('total', 'task_definition_id');
         $slotCounts = $log->taskEvents()
             ->whereNotNull('scheduled_time')
-            ->selectRaw('task_definition_id, scheduled_time, count(*) as total')
+            ->selectRaw('task_definition_id, scheduled_time, SUM(quantity) as total')
             ->groupBy('task_definition_id', 'scheduled_time')
             ->get()
             ->groupBy('task_definition_id')
@@ -329,6 +329,7 @@ class DayLogController extends Controller
             'event' => $block->taskEvent ? [
                 'name' => $block->taskEvent->task_name,
                 'value' => $block->taskEvent->selected_value,
+                'quantity' => $block->taskEvent->task_definition_id ? $block->taskEvent->quantity : null,
                 'location' => $block->taskEvent->latitude !== null ? [
                     'latitude' => $block->taskEvent->latitude,
                     'longitude' => $block->taskEvent->longitude,

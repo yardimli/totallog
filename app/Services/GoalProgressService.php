@@ -40,7 +40,7 @@ class GoalProgressService
             ->when($goal->end_date, fn ($query) => $query->where('occurred_at', '<=', $goal->end_date->endOfDay()))
             ->each(fn (TaskEvent $event) => $goal->entries()->updateOrCreate(
                 ['external_key' => 'task-event:'.$event->id],
-                ['goal_source_id' => $source->id, 'occurred_at' => $event->occurred_at, 'points' => 1, 'note' => $event->task_name]
+                ['goal_source_id' => $source->id, 'occurred_at' => $event->occurred_at, 'points' => $event->quantity, 'note' => $event->task_name]
             ));
     }
 

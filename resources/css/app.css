@@ -353,3 +353,11 @@ html:has([data-screensaver-overlay].block)::-webkit-scrollbar {
     75% { left: 12%; top: 48%; }
     100% { left: 70%; top: 66%; }
 }
+
+[data-time-picker]:has([data-count-control]:not([hidden])) {display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;column-gap:.65rem}
+#composer-time-picker:has([data-count-control]:not([hidden])) {grid-template-columns:auto auto minmax(0,1fr)}
+[data-time-picker]:has([data-count-control]:not([hidden])) [data-time-picker-open] {width:auto;padding:.35rem .55rem;font-size:1rem}
+[data-time-picker] .time-scroller {grid-column:1/-1}
+[data-count-control]:not([hidden]) {display:flex;align-items:center;gap:.4rem;font-size:.875rem;font-weight:600;min-width:0}
+[data-count-control] input {flex:1;width:0;min-width:0;accent-color:var(--theme-accent,#4f46e5)}
+[data-count-control] output {min-width:2ch;text-align:right}

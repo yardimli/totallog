@@ -167,12 +167,16 @@ class DesktopSyncTest extends TestCase
         };
         $created = $push('events.create', ['task_definition_id' => $task->id, 'log_date' => '2026-11-24', 'occurred_at' => '09:30', 'scheduled_time' => '11:00', 'value' => 'Short'])->assertJsonPath('results.0.status', 'applied');
         $id = $created->json('results.0.entity_id');
-        $push('events.update', ['notes' => 'With the dog', 'occurred_at' => '09:35', 'value' => 'Long'], $id)->assertJsonPath('results.0.status', 'applied');
+        $this->assertSame(1, \App\Models\TaskEvent::findOrFail($id)->quantity);
+        $push('events.update', ['quantity' => 4, 'notes' => 'With the dog', 'occurred_at' => '09:35', 'value' => 'Long'], $id)->assertJsonPath('results.0.status', 'applied');
         $event = \App\Models\TaskEvent::findOrFail($id);
         $this->assertDatabaseCount('task_events', 1);
         $this->assertSame('11:00', $event->scheduled_time);
         $this->assertSame('09:35', $event->occurred_at->format('H:i'));
         $this->assertSame('Long', $event->selected_value);
+        $this->assertSame(4, $event->quantity);
+        $push('events.update', ['quantity' => 0], $id)->assertJsonPath('results.0.status', 'rejected');
+        $this->assertSame(4, $event->fresh()->quantity);
         $this->assertSame('With the dog', $event->block->content);
         $push('events.update', ['value' => 'Invalid'], $id)->assertJsonPath('results.0.status', 'rejected');
         $this->assertSame('Long', $event->fresh()->selected_value);

@@ -166,7 +166,13 @@ try {
     await page.locator('.timeline-row').first().waitFor();
     assert.equal(await page.locator('.event-grid').count(), 2);
     assert.equal(await page.locator('.logging-sidebar .sync-banner').count(), 1);
+    const dayHeaderPositions = () => page.locator('.day-toolbar, .sticky-events').evaluateAll(
+        elements => elements.map(element => element.getBoundingClientRect().top),
+    );
+    const initialPositions = await dayHeaderPositions();
+    assert.equal(initialPositions.length, 2);
     await page.locator('.logging-main').evaluate(el=>{el.scrollTop=900;});
+    assert.deepEqual(await dayHeaderPositions(), initialPositions);
     const syncScroll=await page.locator('.logging-main').evaluate(el=>el.scrollTop);
     await page.getByRole('button',{name:'Sync now',exact:true}).click();
     await page.waitForTimeout(350);
@@ -314,10 +320,18 @@ try {
     );
     assert.equal(await page.locator('.event-strip [data-action="log-event"]').filter({hasText:'Stretch'}).count(),0,'Logged events disappear from quick buttons');
     const createdEventId=await page.evaluate(()=>window.__fixture.operations.at(-1).operation.id);
+    const quantitySlider = page.getByRole('slider', {name:'Count',exact:true});
+    assert.equal(await quantitySlider.inputValue(),'1');
+    await quantitySlider.press('ArrowRight');
+    await quantitySlider.press('ArrowRight');
     await page.getByLabel('Entry text').fill('Updated immediately created event');
     await page.getByRole('dialog').getByRole('button',{name:'Save',exact:true}).click();
     assert.equal(await page.evaluate(()=>window.__fixture.operations.at(-1).operation.kind),'events.update');
     assert.equal(await page.evaluate(()=>window.__fixture.operations.at(-1).operation.target_id),createdEventId);
+    assert.equal(await page.evaluate(()=>window.__fixture.operations.at(-1).operation.data.quantity),3);
+    await page.locator('.timeline-row').filter({hasText:'Stretch ×3'}).first().click();
+    assert.equal(await quantitySlider.inputValue(),'3');
+    await page.getByRole('dialog').getByRole('button',{name:'Cancel',exact:true}).click();
     assert.equal(await page.locator('.timeline-row').filter({hasText:'Updated immediately created event'}).count(),1);
     await page.evaluate(()=>{window.__fixture.snapshot.tasks.push({id:20,name:'Scheduled walk',emoji:'X',is_active:true,is_sticky:true,daily_default_count:1,scheduled_times:['11:00','18:00']});window.__emitLoggingUpdated();});
     await page.locator('.scheduled-button[data-id="20"][data-slot="11:00"]').waitFor();

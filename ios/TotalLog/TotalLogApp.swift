@@ -89,6 +89,24 @@ struct RecordIcon: View {
         }.frame(width: 36, height: 36)
     }
 }
+private struct EventTimeRow: View {
+    @Binding var time: Date
+    @Binding var quantity: Double
+    var showCount: Bool
+
+    var body: some View {
+        HStack(spacing: 8) {
+            DatePicker("Time", selection: $time, displayedComponents: .hourAndMinute).labelsHidden().fixedSize()
+            Button("Now") { time = Date() }.buttonStyle(.borderless)
+            if showCount {
+                Slider(value: $quantity, in: 1...20, step: 1) { Text("Count") }
+                    .accessibilityValue(String(Int(quantity)))
+                Text("×\(Int(quantity))").monospacedDigit().fixedSize()
+            }
+        }
+    }
+}
+
 struct LogEditor: View {
     @EnvironmentObject var store: Store
     @Environment(\.dismiss) var dismiss
@@ -97,20 +115,21 @@ struct LogEditor: View {
     @State private var content = ""
     @State private var emoji = "📝"
     @State private var time = Date()
+    @State private var quantity = 1.0
     var body: some View {
         Form {
-            Section("Entry time") { DatePicker("Time", selection: $time, displayedComponents: .hourAndMinute); Button("Now") { time = Date() } }
+            Section { EventTimeRow(time: $time, quantity: $quantity, showCount: !(block["task_event"]?.object.text("task_definition_id") ?? "").isEmpty) }
             if let event = block["task_event"]?.object, !event.isEmpty { Section { HStack { RecordIcon(record: block); Text(event.text("task_name")).font(.headline) } } }
             Section("What happened?") { TextEditor(text: $content).frame(minHeight: 220) }
             Section("Appearance") { TextField("Emoji", text: $emoji) }
         }.navigationTitle(block.isEmpty ? "New log" : "Edit entry")
-            .onAppear { if !block.isEmpty { content = block["task_event"]?.object.text("notes") ?? block.text("content"); emoji = block.text("emoji"); time = Dates.parse(block.text("occurred_at")) ?? Date() } }
+            .onAppear { if !block.isEmpty { quantity = Double(block["task_event"]?.object.text("quantity") ?? "") ?? 1; content = block.text("content"); emoji = block.text("emoji"); time = Dates.parse(block.text("occurred_at")) ?? Date() } }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) { Button(block.isEmpty ? "Save" : "Close") {
                     var data: Record = ["content": .string(content), "emoji": .string(emoji), "occurred_at": .string(Dates.time(time))]
                     let isEvent = block.text("type") == "event"
-                    if isEvent { data["notes"] = data.removeValue(forKey: "content") }
+                    if isEvent { data["quantity"] = .number(quantity); data["notes"] = data.removeValue(forKey: "content") }
                     if block.isEmpty { data["type"] = .string("text"); data["log_date"] = .string(Dates.day(day)) }
                     let target = isEvent ? block["task_event"]?.object.recordID : block.recordID
                     if store.enqueue(block.isEmpty ? "blocks.create" : isEvent ? "events.update" : "blocks.update", target: block.isEmpty ? nil : target, data: data) { dismiss() }
@@ -125,14 +144,17 @@ struct RecordEventView: View {
     var day: Date
     @State private var value = ""
     @State private var slot = ""
+    @State private var time = Date()
+    @State private var quantity = 1.0
     var body: some View {
         Form {
+            Section { EventTimeRow(time: $time, quantity: $quantity, showCount: true) }
             Section { HStack { RecordIcon(record: definition); Text(definition.text("name")).font(.title2) }; Text(day, style: .date) }
             if !definition.list("options").isEmpty { Picker("Value", selection: $value) { Text("Choose…").tag(""); ForEach(definition.list("options"), id: \.self) { Text($0).tag($0) } } }
             if !definition.list("scheduled_times").isEmpty { Picker("Time slot", selection: $slot) { Text("Unscheduled").tag(""); ForEach(definition.list("scheduled_times"), id: \.self) { Text($0).tag($0) } } }
             LabeledContent("Recorded in this slot", value: String(recordedCount))
             Button("Record event") {
-                var data: Record = ["log_date": .string(Dates.day(day)), "task_definition_id": .string(definition.recordID)]
+                var data: Record = ["quantity": .number(quantity), "occurred_at": .string(Dates.time(time)), "log_date": .string(Dates.day(day)), "task_definition_id": .string(definition.recordID)]
                 if !value.isEmpty { data["value"] = .string(value) }; if !slot.isEmpty { data["scheduled_time"] = .string(slot) }
                 if store.enqueue("events.create", data: data) { dismiss() }
             }.disabled((!definition.list("options").isEmpty && value.isEmpty) || (!slot.isEmpty && recordedCount >= (Int(definition.text("daily_default_count")) ?? 1)))
@@ -142,7 +164,7 @@ struct RecordEventView: View {
         store.blocks(day: Dates.day(day)).filter { block in
             let event = block["task_event"]?.object ?? [:]
             return event.text("task_definition_id") == definition.recordID && (slot.isEmpty || event.text("scheduled_time") == slot)
-        }.count
+        }.reduce(0) { $0 + $1.eventQuantity }
     }
 }
 struct BlockDetail: View {

@@ -23,6 +23,7 @@ class TaskEventController extends Controller
         abort_unless($task->is_active, 422, 'This event is inactive.');
         $data = $request->validate([
             'manual_entry' => 'sometimes|boolean',
+            'quantity' => 'sometimes|integer|between:1,20',
             'notes' => 'nullable|string|max:100000',
             'emoji' => 'nullable|string|max:32',
             'value' => [empty($task->options) ? 'nullable' : 'required', 'nullable', 'string', 'max:100'],
@@ -40,14 +41,14 @@ class TaskEventController extends Controller
 
         $eventCounts = $dailyLog->taskEvents()
             ->where('task_definition_id', $task->id)
-            ->selectRaw('COUNT(*) as total_count');
+            ->selectRaw('SUM(quantity) as total_count');
         if ($scheduledTime !== null) {
-            $eventCounts->selectRaw('SUM(CASE WHEN scheduled_time = ? THEN 1 ELSE 0 END) as selected_slot_count', [$scheduledTime]);
+            $eventCounts->selectRaw('SUM(CASE WHEN scheduled_time = ? THEN quantity ELSE 0 END) as selected_slot_count', [$scheduledTime]);
         }
         $eventCounts = $eventCounts->first();
-        $count = (int) $eventCounts->total_count + 1;
-        $slotCount = $scheduledTime === null ? null : (int) $eventCounts->selected_slot_count + 1;
-        abort_if($scheduledTime !== null && $slotCount > $task->daily_default_count, 422, 'This event time slot has reached its daily count.');
+        $count = (int) $eventCounts->total_count + ($data['quantity'] ?? 1);
+        $slotCount = $scheduledTime === null ? null : (int) $eventCounts->selected_slot_count + ($data['quantity'] ?? 1);
+        abort_if($scheduledTime !== null && (int) $eventCounts->selected_slot_count >= $task->daily_default_count, 422, 'This event time slot has reached its daily count.');
 
         $now = now();
         // Daily log times are wall-clock values, just like event edits. Prefer
@@ -57,7 +58,7 @@ class TaskEventController extends Controller
         $event = DB::transaction(function () use ($dailyLog, $task, $data, $scheduledTime, $occurredAt, $position) {
             $block = $dailyLog->blocks()->create(['type' => 'event', 'content' => $data['notes'] ?? null, 'emoji' => $data['emoji'] ?? $task->emoji, 'icon_data' => $task->icon_data, 'position' => $position, 'occurred_at' => $occurredAt]);
 
-            return TaskEvent::create(['daily_log_id' => $dailyLog->id, 'task_definition_id' => $task->id, 'log_block_id' => $block->id, 'task_name' => $task->name, 'selected_value' => $data['value'] ?? null, 'scheduled_time' => $scheduledTime, 'occurred_at' => $occurredAt] + ($data['location'] ?? []));
+            return TaskEvent::create(['quantity' => $data['quantity'] ?? 1, 'daily_log_id' => $dailyLog->id, 'task_definition_id' => $task->id, 'log_block_id' => $block->id, 'task_name' => $task->name, 'selected_value' => $data['value'] ?? null, 'scheduled_time' => $scheduledTime, 'occurred_at' => $occurredAt] + ($data['location'] ?? []));
         });
         $this->goalProgress->syncForUser($request->user());
 
@@ -79,6 +80,7 @@ class TaskEventController extends Controller
         $goalEntry = $this->manualGoalEntry($request, $event);
         $data = $request->validate([
             'value' => 'sometimes|nullable|string|max:100',
+            'quantity' => 'sometimes|integer|between:1,20',
             'notes' => 'nullable|string|max:100000',
             'emoji' => 'nullable|string|max:32',
             'occurred_at' => ['sometimes', 'required', \App\Support\DayTime::RULE],
@@ -91,7 +93,11 @@ class TaskEventController extends Controller
         if (isset($data['location'])) {
             $event->update($data['location']);
         }
-        $updates = ['content' => $data['notes'] ?? null];
+        $quantityChanged = isset($data['quantity']) && (int) $data['quantity'] !== $event->quantity && $event->task_definition_id;
+        if ($quantityChanged) {
+            $event->update(['quantity' => $data['quantity']]);
+        }
+        $updates = ['content' => array_key_exists('notes', $data) ? $data['notes'] : $event->block->content];
         if (array_key_exists('emoji', $data)) {
             $updates['emoji'] = $data['emoji'] ?: LogBlock::defaultEmojiForType('event');
         }
@@ -101,6 +107,10 @@ class TaskEventController extends Controller
             $updates['occurred_at'] = $occurredAt;
         }
         $event->block->update($updates);
+        if ($quantityChanged) {
+            $event->block->touch();
+            $this->goalProgress->syncForUser($request->user());
+        }
         if ($goalEntry) {
             $goalEntry->update([
                 'occurred_at' => $updates['occurred_at'] ?? $goalEntry->occurred_at,

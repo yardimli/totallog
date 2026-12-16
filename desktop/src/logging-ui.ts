@@ -11,7 +11,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import {
     project,
     occursOn,
-    scheduledSlots,
+    scheduledSlots, eventTotal,
     quickEventAvailable,
     localDate,
     localTime,
@@ -244,7 +244,7 @@ function clock(value: unknown) { return value ? systemTime(String(value)) : ''; 
 function renderBlock(block: Row, withDate = false, expanded = false) {
     const event = block.task_event;
     const title =
-        event?.task_name ||
+        (event?.task_name && event.task_name + (event.quantity > 1 ? " ×" + event.quantity : "")) ||
         (
             {
                 text: "Log entry",
@@ -270,7 +270,7 @@ function renderBlock(block: Row, withDate = false, expanded = false) {
 }
 function allEventsMenu(blocks:Row[]) {
     return `<details class="all-events-menu"><summary role="button" aria-label="Add defined event" title="Add a defined event">☑ Events ▾</summary><div class="all-events-options" aria-label="Defined events">${view.tasks.filter((t:Row)=>t.is_active!==false).map((t:Row)=>{
-        const count=blocks.filter(b=>String(b.task_event?.task_definition_id)===String(t.id)).length;
+        const count=eventTotal(blocks, t.id);
         const color=/^#[0-9a-f]{6}$/i.test(t.color||'')?t.color:'#4f46e5';
         return button(`<span class="event-color-dot" style="background:${color}"></span><span class="event-menu-icon">${t.icon_data?`<img alt="" src="${esc(t.icon_data)}">`:esc(t.emoji||'✅')}</span><span class="event-menu-copy"><strong>${esc(t.name)} <small>${count}</small></strong><span>${t.scheduled_times?.length?esc(t.scheduled_times.map((time:string)=>systemTime(`${date}T${time}`)).join(', ')):'Any time'}</span></span>`,'log-any-event',t.id,'event-menu-option');
     }).join('') || '<p class="muted">No events defined yet.</p>'}</div></details>`;
@@ -280,7 +280,7 @@ function renderDay() {
     const eventCounts = new Map<string,number>();
     for(const block of blocks) if(block.task_event) {
         const id=String(block.task_event.task_definition_id);
-        eventCounts.set(id,(eventCounts.get(id) || 0)+1);
+        eventCounts.set(id,(eventCounts.get(id) || 0)+Number(block.task_event.quantity ?? 1));
     }
     const tasks = view.tasks.filter((t: Row) => occursOn(t, date)
         && quickEventAvailable(t,eventCounts.get(String(t.id)) || 0)
@@ -288,10 +288,7 @@ function renderDay() {
     const eventStrip = (sticky: boolean) => `<section class="event-strip ${sticky ? "sticky-events" : "daily-events"}" aria-label="${sticky ? "Repeatable events" : "Daily events"}"><div class="event-grid">${
       tasks.filter((t: Row) => Boolean(t.is_sticky) === sticky)
           .map((t: Row) => {
-              const count = blocks.filter(
-                  (b: Row) =>
-                      String(b.task_event?.task_definition_id) === String(t.id),
-              ).length;
+              const count = eventCounts.get(String(t.id)) || 0;
               return button(
                   `<span>${/^data:image\/png;base64,/.test(t.icon_data || "") ? `<img class="entry-icon" alt="" src="${esc(t.icon_data)}">` : esc(t.emoji || "✅")} ${esc(t.name)}</span><small>${count}${t.is_sticky ? "" : `/${(t.daily_default_count || 1) * Math.max(1, t.scheduled_times?.length || 0)}`}</small>`,
                   "log-event",
@@ -309,8 +306,8 @@ function renderDay() {
         timeline.push({time:slot.time,html:`<div class="scheduled-event"><span class="entry-time">${esc(systemTime(`${date}T${slot.time}`))}</span><button type="button" data-action="log-event" data-id="${esc(t.id)}" data-slot="${esc(slot.time)}" class="event-button scheduled-button"><span><i class="unchecked-box" aria-hidden="true"></i>${t.icon_data ? `<img class="entry-icon" alt="" src="${esc(t.icon_data)}">` : esc(t.emoji || "✅")} ${esc(t.name)}</span><small>${slot.count}</small></button></div>`});
     }
     timeline.sort((a,b)=>a.time.localeCompare(b.time));
-    return `<div class="page-toolbar day-toolbar"><div><h2>${esc(systemDate(date, { weekday: "long", month: "long", day: "numeric" }))}</h2></div><div class="actions">${button("←", "previous-day")}<input aria-label="Log date" id="log-date" type="date" value="${date}">${button("→", "next-day")}${button("Today", "today")}${allEventsMenu(blocks)}<button type="button" data-action="add-entry" aria-label="Add to your day" title="Add to your day" class="add-entry-button">+</button></div></div>
-${eventStrip(true)}
+    return `<header class="day-header"><div class="page-toolbar day-toolbar"><div><h2>${esc(systemDate(date, { weekday: "long", month: "long", day: "numeric" }))}</h2></div><div class="actions">${button("←", "previous-day")}<input aria-label="Log date" id="log-date" type="date" value="${date}">${button("→", "next-day")}${button("Today", "today")}${allEventsMenu(blocks)}<button type="button" data-action="add-entry" aria-label="Add to your day" title="Add to your day" class="add-entry-button">+</button></div></div>
+${eventStrip(true)}</header>
 ${goalStrip(view.goals,date,Number(view.user.week_starts_on ?? 1),true)}
 
   <section class="workspace-card"><div class="section-heading"><h3>Timeline <small>${blocks.length} entries</small></h3>${button(showHidden ? "Hide hidden entries" : "Show hidden entries", "show-hidden", "", "quiet")}</div>${
@@ -540,7 +537,7 @@ function formData(form: HTMLFormElement): Row {
             data[input.name] = input.checked;
         },
     );
-    form.querySelectorAll<HTMLInputElement>("input[type=number]").forEach(
+    form.querySelectorAll<HTMLInputElement>("input[type=number],input[type=range]").forEach(
         (input) => {
             if (!input.name) return;
             data[input.name] = input.value ? Number(input.value) : null;
@@ -815,12 +812,12 @@ async function logEvent(task: Row, slot?: string, manual=false) {
     creatingEvents.add(key);
     const logDate=date, clickedTime=localTime();
     try {
-        if(slot && dayBlocks().filter((b:Row)=>String(b.task_event?.task_definition_id)===String(task.id) && b.task_event?.scheduled_time===slot).length>=Number(task.daily_default_count||1)) return;
+        if(slot && eventTotal(dayBlocks(), task.id, slot)>=Number(task.daily_default_count||1)) return;
         const id=await save("events.create", {task_definition_id:task.id,log_date:logDate,occurred_at:clickedTime,scheduled_time:slot || null,manual_entry:manual,value:task.options?.[0] || null,notes:""});
         if(!id) return;
         let selected=task.options?.[0] || "";
         const openEditor=()=>dialog("Edit log entry",
-            `<span hidden data-entry-date="${esc(logDate)}"></span><div class="entry-identity">${esc(task.name)}</div>`+
+            `<span hidden data-entry-date="${esc(logDate)}"></span><div class="entry-identity" data-quantity="1">${esc(task.name)}</div>`+
             field("occurred_at","Time",clickedTime,"time",true)+
             (task.options?.length ? select("value","Value",task.options.map((v:string)=>[v,v]),selected) : "")+
             textarea("notes","Entry text")+locationFields(),
@@ -1035,7 +1032,7 @@ async function action(action: string, id: string, slot?: string) {
             }
             dialog(
                 "Edit log entry",
-                `<span hidden data-entry-date="${esc(blockDate(block))}"></span>${block.task_event ? `<div class="entry-identity">${esc(block.task_event.task_name || "Event")}</div>` : ""}<div class="entry-actions">${button(block.is_hidden ? "Show" : "Hide", "hide-block", block.id)}${button("Delete", "delete-block", block.id, "secondary danger")}</div>` + textarea(
+                `<span hidden data-entry-date="${esc(blockDate(block))}"></span>${block.task_event ? `<div class="entry-identity" ${block.task_event.task_definition_id ? `data-quantity="${Number(block.task_event.quantity ?? 1)}"` : ""}>${esc(block.task_event.task_name || "Event")}</div>` : ""}<div class="entry-actions">${button(block.is_hidden ? "Show" : "Hide", "hide-block", block.id)}${button("Delete", "delete-block", block.id, "secondary danger")}</div>` + textarea(
                     block.task_event ? "notes" : "content",
                     "Entry text",
                     block.content,

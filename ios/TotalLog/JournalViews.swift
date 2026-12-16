@@ -53,7 +53,7 @@ struct JournalView: View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack { ForEach(availableTasks.filter { $0.flag("is_sticky") && (!Calendar.current.isDateInToday(day) || $0.text("visible_after") <= Dates.time(Date())) }, id: \.recordID) { task in
                 NavigationLink { RecordEventView(definition: task, day: day) } label: {
-                    RecordPill(record: task, subtitle: "\(store.blocks(day: Dates.day(day)).filter { $0["task_event"]?.object.text("task_definition_id") == task.recordID }.count) recorded")
+                    RecordPill(record: task, subtitle: "\(store.blocks(day: Dates.day(day)).filter { $0["task_event"]?.object.text("task_definition_id") == task.recordID }.reduce(0) { $0 + $1.eventQuantity }) recorded")
                 }.buttonStyle(.plain)
             } }
         }
@@ -133,7 +133,7 @@ struct BlockRow: View {
             RecordIcon(record: block)
             VStack(alignment: .leading, spacing: 7) {
                 LogBadge(title: block.text("type").replacingOccurrences(of: "sensor_", with: "").replacingOccurrences(of: "_", with: " ").uppercased(), color: block.text("type") == "event" ? .green : .cyan)
-                if let event = block["task_event"]?.object, !event.isEmpty { Text(event.text("task_name")).font(.headline); if !event.text("selected_value").isEmpty { Text(event.text("selected_value")).font(.subheadline) } }
+                if let event = block["task_event"]?.object, !event.isEmpty { Text(event.text("task_name") + (block.eventQuantity > 1 ? " ×\(block.eventQuantity)" : "")).font(.headline); if !event.text("selected_value").isEmpty { Text(event.text("selected_value")).font(.subheadline) } }
                 if !block.text("content").isEmpty { Text(block.text("content")).font(.subheadline).lineLimit(4) }
                 HStack {
                     if showsDate { Text(block.text("log_date")); if let date = Dates.parse(block.text("occurred_at")) { Text(store.clock(date)) } }

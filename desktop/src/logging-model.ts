@@ -73,11 +73,17 @@ export function quickEventAvailable(task: Row, count: number): boolean {
     return count < Number(task.daily_default_count || 1);
 }
 
+export function eventTotal(blocks: Row[], taskId: string | number, slot?: string): number {
+    return blocks.reduce((total, {task_event: event}) =>
+        event && String(event.task_definition_id) === String(taskId) && (!slot || event.scheduled_time === slot)
+            ? total + Number(event.quantity ?? 1) : total, 0);
+}
+
 /** Incomplete scheduled slots, evaluated against the viewed day (including history). */
 export function scheduledSlots(tasks: Row[], blocks: Row[], date: string, today=localDate(), time=localTime()): Row[] {
     return tasks.filter(t=>occursOn(t,date) && !(t.is_sticky && t.visible_after && date===today && time<t.visible_after))
         .flatMap(task=>(task.scheduled_times || []).flatMap((slot:string)=>{
-            const count=blocks.filter(b=>String(b.task_event?.task_definition_id)===String(task.id) && b.task_event?.scheduled_time===slot).length;
+            const count=eventTotal(blocks, task.id, slot);
             return count < Number(task.daily_default_count || 1) ? [{task,time:slot,count}] : [];
         })).sort((a,b)=>a.time.localeCompare(b.time) || Number(a.task.position||0)-Number(b.task.position||0));
 }
@@ -145,6 +151,7 @@ export function project(state: LoggingState): Row {
                         id,
                         task_definition_id: task?.id,
                         task_name: task?.name || "Event",
+                        quantity: Number(data.quantity ?? 1),
                         selected_value: data.value,
                         scheduled_time: data.scheduled_time,
                         ...data.location,
@@ -260,11 +267,16 @@ export function project(state: LoggingState): Row {
             )
                 continue;
             const key = `task-event:${block.task_event.id}`;
-            if ((goal.entries || []).some((e: Row) => e.external_key === key))
+            const existing = goal.entries?.find((e: Row) => e.external_key === key);
+            const points = Number(block.task_event.quantity ?? 1);
+            if (existing) {
+                existing.points = points;
+                existing.occurred_at = block.occurred_at;
                 continue;
+            }
             (goal.entries ||= []).push({
                 external_key: key,
-                points: 1,
+                points,
                 occurred_at: block.occurred_at,
             });
         }

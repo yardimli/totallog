@@ -30,6 +30,7 @@ enum JSONValue: Codable, Equatable {
 }
 typealias Record = [String: JSONValue]
 extension Dictionary where Key == String, Value == JSONValue {
+    var eventQuantity: Int { Int(self["task_event"]?.object.text("quantity") ?? "") ?? 1 }
     func text(_ key: String) -> String { self[key]?.text ?? "" }
     func flag(_ key: String) -> Bool { self[key]?.flag ?? false }
     func list(_ key: String) -> [String] { self[key]?.array.map(\.text) ?? [] }

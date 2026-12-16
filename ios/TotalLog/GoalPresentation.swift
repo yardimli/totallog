@@ -12,9 +12,15 @@ extension Store {
         for op in disk.operations {
             let manual = op.kind == "goals.progress" && resolved(op.target_id) == goal.recordID
             let event = op.kind == "events.create" && linked.contains(resolved(op.data.text("task_definition_id")))
+            if op.kind == "events.update", let quantity = op.data["quantity"] {
+                let id = resolved(op.target_id)
+                if let i = values.firstIndex(where: { $0.text("external_key") == "task-event:" + id || ($0.flag("pending") && $0.recordID == id) }) {
+                    values[i]["points"] = quantity
+                }
+            }
             guard manual || event else { continue }
             let date = OptionalLogDate.parse(op.data.text(manual ? "occurred_on" : "log_date"))
-            values.append(["id": .string(op.id), "points": manual ? op.data["points"] ?? .number(0) : .number(1), "note": .string(manual ? op.data.text("note") : "Pending event"), "occurred_at": .string(Dates.stamp(date)), "pending": .bool(true)])
+            values.append(["id": .string(op.id), "points": manual ? op.data["points"] ?? .number(0) : (op.data["quantity"] ?? .number(1)), "note": .string(manual ? op.data.text("note") : "Pending event"), "occurred_at": .string(Dates.stamp(date)), "pending": .bool(true)])
         }
         let interval = goalPeriod(goal, day: day)
         let start = goal.text("start_date").isEmpty ? Date.distantPast : OptionalLogDate.parse(goal.text("start_date"))

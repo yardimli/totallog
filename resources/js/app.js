@@ -321,7 +321,7 @@ function renderTimelineItem(item) {
     } else if (block.type === 'sensor_google_calendar') {
         row.dataset.timelineGoogleCalendar = ''; row.dataset.googleCalendarEvent = JSON.stringify(block.calendar_event || {});
     } else {
-        row.dataset.timelineEdit = ''; row.dataset.editKind = block.edit_kind; row.dataset.editEventName = block.event?.name || ''; row.dataset.editUrl = block.edit_url; row.dataset.editContent = block.content || ''; row.dataset.editEmoji = block.emoji || ''; row.dataset.editIcon = block.icon_data || ''; row.dataset.editUpdated = block.updated || ''; row.dataset.editLocation = JSON.stringify(block.event?.location || null); row.dataset.hideUrl = block.hide_url; row.dataset.deleteUrl = block.delete_url; row.dataset.isHidden = block.is_hidden ? 'true' : 'false';
+        row.dataset.timelineEdit = ''; row.dataset.editKind = block.edit_kind; row.dataset.editQuantity = block.event?.quantity ?? 0; row.dataset.editEventName = block.event?.name || ''; row.dataset.editUrl = block.edit_url; row.dataset.editContent = block.content || ''; row.dataset.editEmoji = block.emoji || ''; row.dataset.editIcon = block.icon_data || ''; row.dataset.editUpdated = block.updated || ''; row.dataset.editLocation = JSON.stringify(block.event?.location || null); row.dataset.hideUrl = block.hide_url; row.dataset.deleteUrl = block.delete_url; row.dataset.isHidden = block.is_hidden ? 'true' : 'false';
     }
     if (block.optimistic) row.dataset.pendingCreation = 'true';
     if (block.is_hidden) row.dataset.hiddenPlannerItem = '';
@@ -339,7 +339,7 @@ function renderTimelineItem(item) {
     const label = element('span', `mr-2 inline-flex align-middle rounded-lg px-2 py-1 text-xs font-bold uppercase ${labelColor}`, labelText); label.dataset.blockTypeLabel = '';
     description.append(emoji, label);
     if (block.is_hidden) description.append(element('span', 'mr-2 inline-flex align-middle rounded-lg bg-amber-100 px-2 py-1 text-xs font-bold uppercase text-amber-800', 'Hidden'));
-    if (block.event) description.append(element('span', 'text-lg font-bold', `${block.event.name}${block.event.value ? ` · ${block.event.value}` : ''}`));
+    if (block.event) description.append(element('span', 'text-lg font-bold', `${block.event.name}${block.event.quantity > 1 ? ' ×' + block.event.quantity : ''}${block.event.value ? ` · ${block.event.value}` : ''}`));
     else description.append(document.createTextNode(block.content || ''));
     article.append(description);
     if (block.event && block.content) article.append(element('div', 'block-event-notes mt-2 whitespace-pre-wrap leading-relaxed', block.content));
@@ -1879,7 +1879,7 @@ function scheduleEventAutosave(form, delay = 650) {
         if (status) { status.classList.remove('hidden', 'text-emerald-600', 'dark:text-emerald-400', 'text-rose-600', 'dark:text-rose-400'); status.classList.add('text-indigo-600', 'dark:text-indigo-400'); status.textContent = 'Queued for sync.'; }
         updateLocalTimelineBlock(form.action, {content:notes, emoji, time:occurredAt});
         const action = form.action;
-        queueBackgroundSync(`event-edit:${action}`, () => ajax(action, {method:'PATCH', keepalive:true, headers:{'Content-Type':'application/json'}, body:JSON.stringify({notes, emoji, occurred_at:occurredAt})}), body => {
+        queueBackgroundSync(`event-edit:${action}`, () => ajax(action, {method:'PATCH', keepalive:true, headers:{'Content-Type':'application/json'}, body:JSON.stringify({notes, emoji, occurred_at:occurredAt, quantity:form.querySelector('[name=quantity]')?.value})}), body => {
             if (status) { status.classList.remove('text-indigo-600', 'dark:text-indigo-400'); status.classList.add('text-emerald-600', 'dark:text-emerald-400'); status.textContent = 'Saved automatically.'; }
             const updatedLabel = form.closest('[data-overlay="composer"]')?.querySelector('[data-composer-updated]');
             if (updatedLabel && body.updated_time) { updatedLabel.textContent = `Updated ${body.updated_time}`; updatedLabel.classList.remove('hidden'); }
@@ -1910,7 +1910,11 @@ function renderComposerEventImage(root, kind, iconData) {
     image.alt = '';
 }
 
-function configureComposer({time, mode = 'create', kind = 'block', eventName = '', action = '', content = '', emoji = '📝', iconData = '', updated = '', hideUrl = '', deleteUrl = '', isHidden = false, location = null, pendingEventId = '', isNew = false} = {}) {
+document.addEventListener('input', event => {
+    if (event.target.matches('[data-event-quantity]')) event.target.nextElementSibling.value = event.target.value;
+});
+
+function configureComposer({time, quantity = 1, mode = 'create', kind = 'block', eventName = '', action = '', content = '', emoji = '📝', iconData = '', updated = '', hideUrl = '', deleteUrl = '', isHidden = false, location = null, pendingEventId = '', isNew = false} = {}) {
     const root = document.querySelector('[data-overlay="composer"]');
     const timeInput = root?.querySelector('[data-composer-time]');
     const form = root?.querySelector('[data-composer-note-form]');
@@ -1920,6 +1924,19 @@ function configureComposer({time, mode = 'create', kind = 'block', eventName = '
     clearTimeout(eventAutosaveTimers.get(form));
     form.dataset.eventAutosave = 'false';
     form.dataset.composerMode = mode;
+    const control = root.querySelector('[data-count-control]');
+    if (control) {
+        const show = kind === 'event' && Number(quantity) > 0;
+        const now = root.querySelector('[data-composer-time-now]');
+        const labelRow = root.querySelector('#composer-time-label-row');
+        labelRow.hidden = show;
+        if (show) control.before(now);
+        else labelRow.append(now);
+        control.hidden = !show;
+        const slider = control.querySelector('input');
+        slider.value = form.dataset.originalQuantity = String(quantity || 1);
+        control.querySelector('output').value = slider.value;
+    }
     if (pendingEventId) form.dataset.pendingEventId = pendingEventId; else delete form.dataset.pendingEventId;
     form.dataset.newEntry = isNew ? 'true' : 'false';
     timeInput.value = time || new Date().toTimeString().slice(0, 5);
@@ -2074,7 +2091,7 @@ function addOptimisticTimelineBlock(state, {id, time, emoji, iconData = '', cont
         block:{
             id, client_id:id, type:kind === 'event' ? 'event' : 'text', emoji, icon_data:iconData, content, is_hidden:false, updated:'syncing', optimistic:true,
             edit_kind:kind === 'event' ? 'event' : 'block', edit_url:editUrl, hide_url:hideUrl, delete_url:deleteUrl,
-            event:kind === 'event' ? {name:eventName, value:selectedValue || null, location:null} : null,
+            event:kind === 'event' ? {name:eventName, quantity:1, value:selectedValue || null, location:null} : null,
             attachments:[], browsing_domains:[], mobile_browsing_domains:[], github_events:[], calendar_event:null,
         },
     };
@@ -2104,10 +2121,11 @@ function reorderTimeline(state) {
     state.timeline = timeline;
 }
 
-function updateLocalTimelineBlock(url, {content, emoji, time}, pendingEventId = '') {
+function updateLocalTimelineBlock(url, {content, emoji, time, quantity}, pendingEventId = '') {
     return mutateDayState(state => {
         const item = pendingEventId ? findPendingBlockItem(state, pendingEventId) : findBlockItem(state, url);
         if (!item) return;
+        if (quantity && item.block.event) item.block.event.quantity = quantity;
         if (content !== undefined) item.block.content = content;
         if (emoji) item.block.emoji = emoji;
         if (time && time !== item.time) {
@@ -2162,16 +2180,20 @@ function saveComposerDraft(root, {close = true} = {}) {
     const textarea = form.querySelector('[data-composer-content]');
     const occurredAt = form.querySelector('[name="occurred_at"]')?.value;
     const emoji = form.querySelector('[name="emoji"]')?.value || '';
-    if (textarea.value === form.dataset.originalContent && occurredAt === form.dataset.originalTime && emoji === form.dataset.originalEmoji) {
+    const slider = root.querySelector('[data-count-control]:not([hidden]) input');
+    const quantity = slider ? Number(slider.value) : undefined;
+    const countChanged = slider && slider.value !== form.dataset.originalQuantity;
+    if (!countChanged && textarea.value === form.dataset.originalContent && occurredAt === form.dataset.originalTime && emoji === form.dataset.originalEmoji) {
         if (close) closeOverlay(root);
         return true;
     }
-    const payload = {[textarea.name]: textarea.value, emoji, occurred_at: occurredAt};
+    const payload = {[textarea.name]: textarea.value, emoji, occurred_at: occurredAt, quantity};
+    if (slider) form.dataset.originalQuantity = slider.value;
     const action = form.action;
     const pendingEventId = form.dataset.pendingEventId || '';
     const state = activeDayState;
     if (close) closeOverlay(root);
-    updateLocalTimelineBlock(action, {content:textarea.value, emoji, time:occurredAt}, pendingEventId);
+    updateLocalTimelineBlock(action, {content:textarea.value, emoji, time:occurredAt, quantity}, pendingEventId);
     form.dataset.originalContent = textarea.value;
     form.dataset.originalTime = occurredAt;
     form.dataset.originalEmoji = emoji;
@@ -2191,6 +2213,7 @@ function saveComposerDraft(root, {close = true} = {}) {
             if (row && body.updated_time) row.dataset.editUpdated = body.updated_time;
         }
         if (pendingEventId) pendingEventCreates.delete(pendingEventId);
+        if (countChanged && state === activeDayState) void refreshDayView({loading:false}).catch(() => {});
     });
     return true;
 }
@@ -2275,7 +2298,7 @@ document.addEventListener('input', event => {
 
 document.addEventListener('change', event => {
     const form = event.target.closest('[data-event-autosave-form]');
-    if (form && event.target.matches('[name="occurred_at"], [name="emoji"]')) scheduleEventAutosave(form, 0);
+    if (form && event.target.matches('[name="occurred_at"], [name="emoji"], [name="quantity"]')) scheduleEventAutosave(form, 0);
 });
 
 document.addEventListener('submit', async e => {
@@ -2393,7 +2416,7 @@ document.addEventListener('click', async e => {
         else if (timelineItem.matches('[data-timeline-google-calendar]')) openGoogleCalendarDetails(timelineItem);
         else if (demoReadOnly) toast('The demo is read-only. Create an account to save your own entries.');
         else if (timelineItem.dataset.pendingCreation === 'true') toast('This entry is still saving. Please try again in a moment.');
-        else if (timelineItem.matches('[data-timeline-edit]')) configureComposer({time: timelineItem.dataset.timelineTime, mode:'edit', kind:timelineItem.dataset.editKind, eventName:timelineItem.dataset.editEventName, action:timelineItem.dataset.editUrl, content:timelineItem.dataset.editContent, emoji:timelineItem.dataset.editEmoji, iconData:timelineItem.dataset.editIcon, updated:timelineItem.dataset.editUpdated, hideUrl:timelineItem.dataset.hideUrl, deleteUrl:timelineItem.dataset.deleteUrl, isHidden:timelineItem.dataset.isHidden === 'true', location:JSON.parse(timelineItem.dataset.editLocation || 'null')});
+        else if (timelineItem.matches('[data-timeline-edit]')) configureComposer({time: timelineItem.dataset.timelineTime, mode:'edit', kind:timelineItem.dataset.editKind, eventName:timelineItem.dataset.editEventName, quantity:timelineItem.dataset.editQuantity, action:timelineItem.dataset.editUrl, content:timelineItem.dataset.editContent, emoji:timelineItem.dataset.editEmoji, iconData:timelineItem.dataset.editIcon, updated:timelineItem.dataset.editUpdated, hideUrl:timelineItem.dataset.hideUrl, deleteUrl:timelineItem.dataset.deleteUrl, isHidden:timelineItem.dataset.isHidden === 'true', location:JSON.parse(timelineItem.dataset.editLocation || 'null')});
         else configureComposer({time:timelineItem.dataset.timelineTime || timelineItem.dataset.currentTime});
     }
     const emptyLogSpace = e.target === document.querySelector('#timeline')

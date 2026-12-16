@@ -780,6 +780,23 @@ class TotalLogTest extends TestCase
         $this->assertStringContainsString('captureTarget.setPointerCapture?.(event.pointerId);', $script);
     }
 
+    public function test_event_quantity_counts_toward_slot_and_can_be_reduced_without_losing_notes(): void
+    {
+        $user = User::factory()->create();
+        $log = DailyLog::create(['user_id' => $user->id, 'log_date' => '2026-08-15']);
+        $task = $user->taskDefinitions()->create(['name' => 'Water', 'is_sticky' => true,
+            'daily_default_count' => 3, 'recurrence_type' => 'daily', 'scheduled_times' => ['08:00']]);
+        $url = route('events.store', [$log, $task]);
+        $this->actingAs($user)->postJson($url, ['scheduled_time' => '08:00', 'quantity' => 3, 'notes' => 'Morning'])
+            ->assertCreated()->assertJsonPath('count', 3)->assertJsonPath('slot_count', 3);
+        $this->get('/logs/2026-08-15')->assertOk()->assertDontSee('data-scheduled-event', false)->assertSee('×3');
+        $event = $log->taskEvents()->sole();
+        $this->patchJson(route('events.update', $event), ['quantity' => 2])->assertOk();
+        $this->assertSame('Morning', $event->block->content);
+        $this->get('/logs/2026-08-15')->assertOk()->assertSee('data-scheduled-event', false);
+        $this->postJson($url, ['quantity' => 21])->assertUnprocessable();
+    }
+
     public function test_sticky_event_disappears_after_reaching_its_daily_default_count(): void
     {
         $user = User::factory()->create();
