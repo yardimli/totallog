@@ -27,10 +27,13 @@ export function enhanceEntryControls(dialog: HTMLDialogElement) {
         if (quantity) {
             const count = document.createElement('label');
             count.className = 'entry-count';
-            count.innerHTML = 'Count <input type="range" name="quantity" aria-label="Count" min="1" max="20" step="1"><output></output>';
+            count.innerHTML = '<input type="range" name="quantity" aria-label="Count" min="1" max="20" step="1"><output></output>';
             const slider = count.querySelector('input')!;
             slider.value = quantity;
-            const showCount = () => { count.querySelector('output')!.value = slider.value; };
+            const showCount = () => {
+                count.querySelector('output')!.value = slider.value;
+                count.style.setProperty('--filled', (slider.valueAsNumber / Number(slider.max) * 100) + '%');
+            };
             slider.addEventListener('input', showCount);
             showCount();
             heading.append(count);

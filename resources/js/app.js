@@ -1910,8 +1910,13 @@ function renderComposerEventImage(root, kind, iconData) {
     image.alt = '';
 }
 
+function paintEventQuantity(slider) {
+    slider.nextElementSibling.value = slider.value;
+    slider.parentElement.style.setProperty('--filled', (slider.valueAsNumber / Number(slider.max) * 100) + '%');
+}
+document.querySelectorAll('[data-event-quantity]').forEach(paintEventQuantity);
 document.addEventListener('input', event => {
-    if (event.target.matches('[data-event-quantity]')) event.target.nextElementSibling.value = event.target.value;
+    if (event.target.matches('[data-event-quantity]')) paintEventQuantity(event.target);
 });
 
 function configureComposer({time, quantity = 1, mode = 'create', kind = 'block', eventName = '', action = '', content = '', emoji = '📝', iconData = '', updated = '', hideUrl = '', deleteUrl = '', isHidden = false, location = null, pendingEventId = '', isNew = false} = {}) {
@@ -1935,7 +1940,7 @@ function configureComposer({time, quantity = 1, mode = 'create', kind = 'block',
         control.hidden = !show;
         const slider = control.querySelector('input');
         slider.value = form.dataset.originalQuantity = String(quantity || 1);
-        control.querySelector('output').value = slider.value;
+        paintEventQuantity(slider);
     }
     if (pendingEventId) form.dataset.pendingEventId = pendingEventId; else delete form.dataset.pendingEventId;
     form.dataset.newEntry = isNew ? 'true' : 'false';

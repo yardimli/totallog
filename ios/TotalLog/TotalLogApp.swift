@@ -96,12 +96,35 @@ private struct EventTimeRow: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            DatePicker("Time", selection: $time, displayedComponents: .hourAndMinute).labelsHidden().fixedSize()
-            Button("Now") { time = Date() }.buttonStyle(.borderless)
+            DatePicker("Time", selection: $time, displayedComponents: .hourAndMinute)
+                .labelsHidden().fixedSize().padding(.horizontal, showCount ? 16 : 0)
+                .background(Color.secondary.opacity(showCount ? 0.12 : 0), in: RoundedRectangle(cornerRadius: 9))
+            Button { time = Date() } label: {
+                Text("Now").frame(minWidth: showCount ? 54 : 0, minHeight: 36)
+                    .background(Color.secondary.opacity(showCount ? 0.12 : 0), in: RoundedRectangle(cornerRadius: 9))
+            }.buttonStyle(.borderless)
             if showCount {
-                Slider(value: $quantity, in: 1...20, step: 1) { Text("Count") }
-                    .accessibilityValue(String(Int(quantity)))
-                Text("×\(Int(quantity))").monospacedDigit().fixedSize()
+                GeometryReader { bar in
+                    ZStack(alignment: .leading) {
+                        Color.secondary.opacity(0.16)
+                        Color.logAccent.frame(width: bar.size.width * CGFloat(quantity / 20))
+                        Text(String(Int(quantity))).bold().monospacedDigit().foregroundStyle(.white)
+                            .shadow(color: .black, radius: 2, y: 1).shadow(color: .black, radius: 1)
+                            .frame(maxWidth: .infinity)
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: 9))
+                    .contentShape(Rectangle())
+                    .gesture(DragGesture(minimumDistance: 0).onChanged { drag in
+                        quantity = min(20, max(1, (Double(drag.location.x / max(1, bar.size.width)) * 20).rounded()))
+                    })
+                }
+                .frame(height: 36)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Count")
+                .accessibilityValue(String(Int(quantity)))
+                .accessibilityAdjustableAction { direction in
+                    quantity = min(20, max(1, quantity + (direction == .increment ? 1 : -1)))
+                }
             }
         }
     }

@@ -840,8 +840,15 @@ td {
 #logging-app .day-toolbar .all-events-menu { margin:0; }
 #logging-app .day-toolbar .add-entry-button { min-width:40px; }
 
-.logging-dialog.entry-dialog .section-heading:has(.entry-count) .time-display { flex:0 0 auto; padding-inline:10px; font-size:16px; }
-.logging-dialog.entry-dialog .section-heading:has(.entry-count) .quiet { padding-inline:8px; min-height:32px; }
-.logging-dialog.entry-dialog .entry-count { display:flex; align-items:center; gap:8px; flex:1; min-width:0; margin:0; }
-.logging-dialog.entry-dialog .entry-count input[type=range] { flex:1; min-width:0; width:0; height:32px; padding:0; margin:0; border:0; background:transparent; }
-.entry-count output { min-width:2ch; text-align:right; font-variant-numeric:tabular-nums; color:var(--theme-text); }
+.logging-dialog.entry-dialog .section-heading:has(.entry-count) .time-display { flex:0 0 auto; min-width:100px; padding-inline:12px; font-size:16px; }
+.logging-dialog.entry-dialog .section-heading:has(.entry-count) .quiet { min-width:74px; height:32px; padding-inline:8px; }
+.logging-dialog.entry-dialog .entry-count {
+    position:relative; flex:1; min-width:0; margin:0; height:32px; border-radius:10px;
+    background:linear-gradient(to right,var(--theme-accent) var(--filled),var(--theme-surface-soft) var(--filled));
+    box-shadow:inset 0 0 0 1px var(--theme-border);
+}
+.logging-dialog.entry-dialog .entry-count input[type=range] {
+    position:absolute; inset:0; width:100%; height:100%; padding:0; margin:0; opacity:0; cursor:ew-resize; touch-action:pan-y;
+}
+.entry-count:has(:focus-visible) {outline:2px solid var(--theme-accent);outline-offset:2px}
+.entry-count output { position:absolute; inset:0; display:grid; place-items:center; pointer-events:none; font:700 16px system-ui; color:white; text-shadow:0 1px 2px #000,0 0 4px #000,0 0 1px #000; }

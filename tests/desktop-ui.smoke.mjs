@@ -322,6 +322,10 @@ try {
     const createdEventId=await page.evaluate(()=>window.__fixture.operations.at(-1).operation.id);
     const quantitySlider = page.getByRole('slider', {name:'Count',exact:true});
     assert.equal(await quantitySlider.inputValue(),'1');
+    await quantitySlider.press('End');
+    assert.equal(await page.locator('.entry-count output').textContent(), '20');
+    await page.locator('.entry-time-control .section-heading').screenshot({path:'desktop/dist/count-full.png'});
+    await quantitySlider.press('Home');
     await quantitySlider.press('ArrowRight');
     await quantitySlider.press('ArrowRight');
     await page.getByLabel('Entry text').fill('Updated immediately created event');
@@ -331,6 +335,7 @@ try {
     assert.equal(await page.evaluate(()=>window.__fixture.operations.at(-1).operation.data.quantity),3);
     await page.locator('.timeline-row').filter({hasText:'Stretch ×3'}).first().click();
     assert.equal(await quantitySlider.inputValue(),'3');
+    await page.locator('.entry-time-control .section-heading').screenshot({path:'desktop/dist/count-preview.png'});
     await page.getByRole('dialog').getByRole('button',{name:'Cancel',exact:true}).click();
     assert.equal(await page.locator('.timeline-row').filter({hasText:'Updated immediately created event'}).count(),1);
     await page.evaluate(()=>{window.__fixture.snapshot.tasks.push({id:20,name:'Scheduled walk',emoji:'X',is_active:true,is_sticky:true,daily_default_count:1,scheduled_times:['11:00','18:00']});window.__emitLoggingUpdated();});
