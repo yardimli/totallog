@@ -231,6 +231,7 @@ h3 {
     font-size: 11px;
 }
 .logging-main {
+    overflow-anchor: none;
     flex: 1;
     min-width: 0;
     overflow: auto;

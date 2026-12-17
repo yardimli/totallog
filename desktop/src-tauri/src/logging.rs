@@ -406,7 +406,7 @@ fn server_url(value: &str) -> Result<String, String> {
 }
 
 #[tauri::command]
-pub fn logging_state(state: tauri::State<'_, Logging>) -> Result<Value, String> {
+pub async fn logging_state(state: tauri::State<'_, Logging>) -> Result<Value, String> {
     state.view()
 }
 
@@ -663,14 +663,12 @@ pub async fn logging_attachment(
 
 #[tauri::command]
 pub async fn logging_sync(
-    app: tauri::AppHandle,
     state: tauri::State<'_, Logging>,
     scope: Option<Value>,
-) -> Result<Value, String> {
-    let result = state.sync_scoped(scope).await;
-    let _ = app.emit_to("main", "logging-updated", ());
-    result?;
-    state.view()
+) -> Result<(), String> {
+    // The invoking window reloads once on completion, including failures.
+    // Only the independent periodic worker needs to emit logging-updated.
+    state.sync_scoped(scope).await
 }
 
 #[tauri::command]

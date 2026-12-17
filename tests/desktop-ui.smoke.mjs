@@ -174,12 +174,33 @@ try {
     await page.locator('.logging-main').evaluate(el=>{el.scrollTop=900;});
     assert.deepEqual(await dayHeaderPositions(), initialPositions);
     const syncScroll=await page.locator('.logging-main').evaluate(el=>el.scrollTop);
+    await page.evaluate(() => {
+        window.initialScroller = document.querySelector('.logging-main');
+        window.initialRow = document.querySelector('.timeline-row');
+    });
     await page.getByRole('button',{name:'Sync now',exact:true}).click();
     await page.waitForTimeout(350);
     assert.equal(await page.locator('.logging-main').evaluate(el=>el.scrollTop),syncScroll);
     await page.evaluate(()=>window.__emitLoggingUpdated());
     await page.waitForTimeout(100);
     assert.equal(await page.locator('.logging-main').evaluate(el=>el.scrollTop),syncScroll);
+    assert.ok(await page.evaluate(() => window.initialRow.isConnected), 'Unchanged sync keeps existing rows');
+    const reading = await page.evaluate(async () => {
+        const main = window.initialScroller;
+        window.__fixture.snapshot.blocks.push({...window.__fixture.snapshot.blocks[0],id:99998,content:'Incoming earlier row'});
+        window.__emitLoggingUpdated();
+        for (let i=0; i<8; i++) {
+            main.scrollTop += 36;
+            await new Promise(resolve=>setTimeout(resolve,25));
+        }
+        const row = [...main.querySelectorAll('.timeline-row')].find(el=>el.getBoundingClientRect().top>200);
+        return {id:row.dataset.id, top:row.getBoundingClientRect().top};
+    });
+    await page.locator('.timeline-row[data-id="99998"]').waitFor();
+    assert.ok(await page.evaluate(() => window.initialScroller.isConnected), 'Sync retains the scroll container');
+    assert.equal(await page.locator(`.timeline-row[data-id="${reading.id}"]`).evaluate(el=>el.getBoundingClientRect().top),reading.top);
+    await page.evaluate(() => { window.__fixture.snapshot.blocks.pop(); window.__emitLoggingUpdated(); });
+    await page.locator('.timeline-row[data-id="99998"]').waitFor({state:'detached'});
     await page.locator('.timeline-row').first().click();
     await page.getByRole('dialog').getByLabel('Entry text').waitFor();
     assert.equal(await page.locator('dialog .entry-content, dialog .location-controls, dialog .emoji-picker').count(), 0);

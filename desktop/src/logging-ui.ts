@@ -100,8 +100,25 @@ function status(text: string) {
 function error(e: unknown) {
     status(String(e instanceof Error ? e.message : e));
 }
+// Let a wheel/trackpad gesture finish before projecting a new cache snapshot.
+let lastScroll = -Infinity;
+let reloadGeneration = 0;
+root.addEventListener("scroll", () => { lastScroll = performance.now(); }, true);
+async function waitForScrollIdle() {
+    while (performance.now() - lastScroll < 120) {
+        await new Promise(resolve => setTimeout(resolve, 120));
+    }
+}
 async function reload() {
+    const generation = ++reloadGeneration;
     await systemFormatsReady;
+    await waitForScrollIdle();
+    if (generation !== reloadGeneration) return;
+    const version = mutationVersion;
+    const loaded = await invoke<LoggingState>("logging_state");
+    await waitForScrollIdle();
+    if (generation !== reloadGeneration) return;
+    if (version !== mutationVersion) return reload();
     const drafts = Array.from(
         root.querySelectorAll<HTMLFormElement>("form[id]"),
     ).map((form) => ({ id: form.id, values: formData(form) }));
@@ -109,9 +126,6 @@ async function reload() {
         HTMLInputElement | HTMLTextAreaElement | null;
     const focusName = active?.name,
         focusForm = active?.form?.id;
-    const version = mutationVersion;
-    const loaded = await invoke<LoggingState>("logging_state");
-    if (version !== mutationVersion) return reload();
     state = loaded;
     view = project(state);
     render();
@@ -193,7 +207,11 @@ async function save(kind: string, data: Row, target: unknown = null, deferred=fa
         accentedEntry = {id:String(kind.endsWith('.create') || kind==='goals.progress' ? operation.id : target),event:kind.startsWith('events.'),until:Date.now()+3000};
         clearTimeout(accentTimer);
         accentTimer=setTimeout(()=>{accentedEntry=null;root.querySelectorAll('.entry-accent').forEach(el=>el.classList.remove('entry-accent'));},3000);
-        requestAnimationFrame(()=>accentRow(true));
+        const entry = accentedEntry;
+        const scrolledAt = lastScroll;
+        requestAnimationFrame(() => {
+            if (entry === accentedEntry && lastScroll === scrolledAt) accentRow(true);
+        });
     }
     if(deferred) return operation.id;
     message = "Saved.";
@@ -442,6 +460,18 @@ function renderUsage() {
         .join("")}</tbody></table></div>`;
 }
 
+let previousDayMarkup = "";
+function visibleEntry(main: HTMLElement) {
+    if (!main.scrollTop) return;
+    const top = main.querySelector(".day-header")?.getBoundingClientRect().bottom ?? main.getBoundingClientRect().top;
+    const bottom = main.getBoundingClientRect().bottom;
+    for (const row of main.querySelectorAll<HTMLElement>(".timeline-row[data-id]")) {
+        const rect = row.getBoundingClientRect();
+        if (rect.top >= bottom) break;
+        if (rect.bottom > top) return {id: row.dataset.id!, offset: rect.top - top};
+    }
+}
+
 function render() {
     const pageKey = `${state.account?.id}:${page}:${date}:${calendarMode}:${selectedGoal}`;
     const scrollSelectors = ['.logging-main','.logging-sidebar > nav','.sticky-events .event-grid','.daily-events .event-grid','.goal-strip','.all-events-options'];
@@ -471,7 +501,7 @@ function render() {
     const pending = (state.operations || []).filter((q) =>
         ["pending", "applied"].includes(q.status),
     ).length;
-    root.innerHTML = `<aside class="logging-sidebar ${sidebarCollapsed ? "collapsed" : ""}"><div class="sidebar-brand-row"><button type="button" class="brand-mark" data-action="page" data-id="day" aria-label="Total Log">TL</button><button type="button" class="sidebar-toggle quiet" data-action="toggle-sidebar" aria-label="${sidebarCollapsed ? "Expand" : "Collapse"} sidebar" aria-expanded="${!sidebarCollapsed}" title="${sidebarCollapsed ? "Expand" : "Collapse"} sidebar">☰</button></div><nav aria-label="Main navigation">${Object.entries(
+    const sidebarMarkup = `<aside class="logging-sidebar ${sidebarCollapsed ? "collapsed" : ""}"><div class="sidebar-brand-row"><button type="button" class="brand-mark" data-action="page" data-id="day" aria-label="Total Log">TL</button><button type="button" class="sidebar-toggle quiet" data-action="toggle-sidebar" aria-label="${sidebarCollapsed ? "Expand" : "Collapse"} sidebar" aria-expanded="${!sidebarCollapsed}" title="${sidebarCollapsed ? "Expand" : "Collapse"} sidebar">☰</button></div><nav aria-label="Main navigation">${Object.entries(
         pages,
     )
         .map(([key, label]) =>
@@ -484,7 +514,21 @@ function render() {
         )
         .join(
             "",
-        )}${button(navLabel("tracker", "Desktop tracker"), "tracker", "", `nav-button ${page === "tracker" ? "selected" : ""}`)}</nav><footer class="sidebar-footer"><div class="sync-banner"><span>${busy ? "Syncing…" : state.error ? "Offline / sync needs attention" : pending ? "Changes saved locally" : "Up to date"}${state.last_sync ? ` · ${systemTime(state.last_sync)}` : ""}</span><span id="logging-message" role="status">${esc(message || state.error || "")}</span></div><div class="sidebar-account"><strong>${esc(view.user.name || "Your account")}</strong>${pending ? `<small>${pending} edits waiting to sync</small>` : ""}${button(`<span class="nav-icon" aria-hidden="true">↻</span><span class="nav-label">${busy ? "Syncing…" : "Sync now"}</span>`, "sync", "", "nav-button sidebar-sync")}</div></footer></aside><main class="logging-main">${issues.length ? `<section class="sync-issues"><h3>${issues.length} edits need attention</h3>${issues.map((q) => `<details><summary>${esc(q.operation.kind)} · ${esc(q.receipt?.message || q.status)}</summary><pre>${esc(JSON.stringify(q.operation.data, null, 2))}</pre><div class="actions">${q.status === "rejected" ? button("Retry unchanged", "retry", q.operation.id) : ""}${button("Copy saved input", "copy-operation", q.operation.id)}${button("Keep server version / discard this edit", "discard", q.operation.id, "quiet danger")}</div></details>`).join("")}</section>` : ""}<div id="page-content">${page === "day" ? `<div class="day-layout"><div class="day-log">${renderDay()}</div><aside class="day-calendar" aria-label="Calendar">${renderCalendar(true)}</aside></div>` : page === "tracker" ? '<div id="tracker-host"></div>' : page === "kindle" ? '<header class="page-header"><h2>Kindle</h2></header><div id="kindle-host"></div>' : ({ calendar: () => renderCalendar(), tasks: renderTasks, goals: renderGoals, "goal-details": renderGoalDetails, search: renderSearch, chat: renderChat, sensors: renderSensors, settings: renderSettings, usage: renderUsage }[page] || renderDay)()}</div></main>`;
+        )}${button(navLabel("tracker", "Desktop tracker"), "tracker", "", `nav-button ${page === "tracker" ? "selected" : ""}`)}</nav><footer class="sidebar-footer"><div class="sync-banner"><span>${busy ? "Syncing…" : state.error ? "Offline / sync needs attention" : pending ? "Changes saved locally" : "Up to date"}${state.last_sync ? ` · ${systemTime(state.last_sync)}` : ""}</span><span id="logging-message" role="status">${esc(message || state.error || "")}</span></div><div class="sidebar-account"><strong>${esc(view.user.name || "Your account")}</strong>${pending ? `<small>${pending} edits waiting to sync</small>` : ""}${button(`<span class="nav-icon" aria-hidden="true">↻</span><span class="nav-label">${busy ? "Syncing…" : "Sync now"}</span>`, "sync", "", "nav-button sidebar-sync")}</div></footer></aside>`;
+    const mainMarkup = `${issues.length ? `<section class="sync-issues"><h3>${issues.length} edits need attention</h3>${issues.map((q) => `<details><summary>${esc(q.operation.kind)} · ${esc(q.receipt?.message || q.status)}</summary><pre>${esc(JSON.stringify(q.operation.data, null, 2))}</pre><div class="actions">${q.status === "rejected" ? button("Retry unchanged", "retry", q.operation.id) : ""}${button("Copy saved input", "copy-operation", q.operation.id)}${button("Keep server version / discard this edit", "discard", q.operation.id, "quiet danger")}</div></details>`).join("")}</section>` : ""}<div id="page-content">${page === "day" ? `<div class="day-layout"><div class="day-log">${renderDay()}</div><aside class="day-calendar" aria-label="Calendar">${renderCalendar(true)}</aside></div>` : page === "tracker" ? '<div id="tracker-host"></div>' : page === "kindle" ? '<header class="page-header"><h2>Kindle</h2></header><div id="kindle-host"></div>' : ({ calendar: () => renderCalendar(), tasks: renderTasks, goals: renderGoals, "goal-details": renderGoalDetails, search: renderSearch, chat: renderChat, sensors: renderSensors, settings: renderSettings, usage: renderUsage }[page] || renderDay)()}</div>`;
+    // Retain the actual scroll container so Chromium keeps its gesture and scrollbar drag.
+    let main = root.querySelector<HTMLElement>(".logging-main");
+    if (!main) {
+        root.innerHTML = sidebarMarkup + '<main class="logging-main"></main>';
+        main = root.querySelector<HTMLElement>(".logging-main")!;
+    } else {
+        root.querySelector(".logging-sidebar")!.outerHTML = sidebarMarkup;
+    }
+    const unchanged = preserveScroll && page === "day" && mainMarkup === previousDayMarkup;
+    const anchor = preserveScroll && page === "day" && !unchanged ? visibleEntry(main) : undefined;
+    previousDayMarkup = page === "day" ? mainMarkup : "";
+    if (!unchanged) main.innerHTML = mainMarkup;
+    if (!preserveScroll) main.scrollTop = 0;
     if (page === "kindle") root.querySelector("#kindle-host")!.append(kindle);
     if (page === "tracker") root.querySelector("#tracker-host")!.append(tracker);
     root.querySelectorAll<HTMLElement>(".nav-button").forEach(el => {
@@ -492,6 +536,12 @@ function render() {
         el.setAttribute("aria-label", label); el.title = label;
     });
     root.querySelector(".sidebar-sync")?.setAttribute("aria-label", busy ? "Syncing…" : "Sync now");
+    if (unchanged) {
+        const nav = root.querySelector<HTMLElement>(".logging-sidebar > nav");
+        if (nav) nav.scrollTop = scrollPositions[1].top;
+        accentRow();
+        return;
+    }
     bindForms();
     const eventsMenu=root.querySelector<HTMLDetailsElement>('.all-events-menu');
     if(eventsMenu && keepEventsOpen) eventsMenu.open=true;
@@ -499,6 +549,12 @@ function render() {
         if(!preserveScroll && saved.selector !== '.logging-sidebar > nav') continue;
         const el=root.querySelector<HTMLElement>(saved.selector);
         if(el) {el.scrollTop=saved.top;el.scrollLeft=saved.left;}
+    }
+    if (anchor) {
+        const id = state.aliases?.[anchor.id] ?? anchor.id;
+        const row = main.querySelector<HTMLElement>(`.timeline-row[data-id="${CSS.escape(String(id))}"]`);
+        const header = main.querySelector(".day-header");
+        if (row && header) main.scrollTop += row.getBoundingClientRect().top - header.getBoundingClientRect().bottom - anchor.offset;
     }
     accentRow();
 }
@@ -1402,6 +1458,7 @@ document.querySelector("#open-logging")?.addEventListener("click", () => {
 });
 // Native timers keep working while the webview is hidden/minimized. Events do not destroy open editors.
 void listen("logging-updated", () => {
+    if (busy) return;
     if (
         document.querySelector(".logging-dialog") ||
         root.querySelector("textarea:focus,input:focus")
