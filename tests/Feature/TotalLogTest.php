@@ -787,7 +787,10 @@ class TotalLogTest extends TestCase
         $task = $user->taskDefinitions()->create(['name' => 'Water', 'is_sticky' => true,
             'daily_default_count' => 3, 'recurrence_type' => 'daily', 'scheduled_times' => ['08:00']]);
         $url = route('events.store', [$log, $task]);
-        $this->actingAs($user)->postJson($url, ['scheduled_time' => '08:00', 'quantity' => 3, 'notes' => 'Morning'])
+        $this->assertFalse($task->fresh()->allow_quantity);
+        $this->actingAs($user)->postJson($url, ['quantity' => 3])->assertUnprocessable();
+        $task->update(['allow_quantity' => true]);
+        $this->postJson($url, ['scheduled_time' => '08:00', 'quantity' => 3, 'notes' => 'Morning'])
             ->assertCreated()->assertJsonPath('count', 3)->assertJsonPath('slot_count', 3);
         $this->get('/logs/2026-08-15')->assertOk()->assertDontSee('data-scheduled-event', false)->assertSee('×3');
         $event = $log->taskEvents()->sole();
@@ -795,6 +798,10 @@ class TotalLogTest extends TestCase
         $this->assertSame('Morning', $event->block->content);
         $this->get('/logs/2026-08-15')->assertOk()->assertSee('data-scheduled-event', false);
         $this->postJson($url, ['quantity' => 21])->assertUnprocessable();
+        $task->update(['allow_quantity' => false]);
+        $this->patchJson(route('events.update', $event), ['notes' => 'Edited'])->assertOk();
+        $this->assertSame(2, $event->fresh()->quantity);
+        $this->patchJson(route('events.update', $event), ['quantity' => 4])->assertUnprocessable();
     }
 
     public function test_sticky_event_disappears_after_reaching_its_daily_default_count(): void

@@ -47,7 +47,7 @@ class DayLogController extends Controller
             $this->goalProgress->syncForUser($request->user());
         }
         $showHidden = $request->boolean('show_hidden');
-        $log->load(['blocks.attachments', 'blocks.taskEvent', 'blocks.browsingActivities', 'blocks.desktopActivities', 'blocks.mobileBrowsingVisits']);
+        $log->load(['blocks.attachments', 'blocks.taskEvent.definition', 'blocks.browsingActivities', 'blocks.desktopActivities', 'blocks.mobileBrowsingVisits']);
         $tasks = TaskDefinition::where('user_id', $request->user()->id)
             ->where('is_active', true)
             ->orderBy('position')
@@ -274,6 +274,7 @@ class DayLogController extends Controller
             'text_color' => $task->button_text_color,
             'options' => $task->options ?? [],
             'scheduled_times' => $task->scheduled_times ?? [],
+            'allow_quantity' => $task->allow_quantity,
             'daily_default_count' => $task->daily_default_count,
             'event_url' => route('events.store', [$log, $task]),
             'count' => (int) ($counts[$task->id] ?? 0),
@@ -329,7 +330,8 @@ class DayLogController extends Controller
             'event' => $block->taskEvent ? [
                 'name' => $block->taskEvent->task_name,
                 'value' => $block->taskEvent->selected_value,
-                'quantity' => $block->taskEvent->task_definition_id ? $block->taskEvent->quantity : null,
+                'quantity' => $block->taskEvent->quantity,
+                'allow_quantity' => (bool) $block->taskEvent->definition?->allow_quantity,
                 'location' => $block->taskEvent->latitude !== null ? [
                     'latitude' => $block->taskEvent->latitude,
                     'longitude' => $block->taskEvent->longitude,

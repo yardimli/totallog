@@ -759,7 +759,7 @@ function editTask(task?: Row) {
         `<div data-recurrence="daily" class="event-setup-columns">${field("repeat_interval","Repeat every (days)",t.repeat_interval || 1,"number")}${field("repeat_start_date","First occurrence",t.repeat_start_date?.slice(0,10),"date")}<small class="muted">Use 1 for every day. A first occurrence is required for longer intervals.</small></div>`+
         `<fieldset data-recurrence="weekly"><legend>Weekdays</legend><div class="event-weekdays">${['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map((name,i)=>`<label><input type="checkbox" data-weekday="${i+1}" ${t.recurrence_type==='weekly' && t.recurrence_days?.includes(i+1)?'checked':''}>${name}</label>`).join('')}</div></fieldset>`+
         `<div data-recurrence="monthly">${field("month_days_text","Days of the month",t.recurrence_type==='monthly'?(t.recurrence_days||[]).join(', '):'1')}<small class="muted">Numbers from 1 to 31, separated by commas.</small></div>`+
-        `<div class="event-setup-columns"><section><strong>Time slots (optional)</strong><div data-event-slots></div><button type="button" class="secondary" data-add-slot>+ Add time slot</button><input type="hidden" name="scheduled_times_text"></section><section>${field("daily_default_count","Daily count per time slot",t.daily_default_count || 1,"number")}${check("is_sticky","Sticky event",t.is_sticky)}<small class="muted">Untimed sticky buttons appear above the timeline. Buttons disappear when their daily count is reached.</small></section></div>`+
+        `<div class="event-setup-columns"><section><strong>Time slots (optional)</strong><div data-event-slots></div><button type="button" class="secondary" data-add-slot>+ Add time slot</button><input type="hidden" name="scheduled_times_text"></section><section>${field("daily_default_count","Daily count per time slot",t.daily_default_count || 1,"number")}${check("allow_quantity","Allow multiple counts per entry",Boolean(t.allow_quantity))}${check("is_sticky","Sticky event",t.is_sticky)}<small class="muted">Untimed sticky buttons appear above the timeline. Buttons disappear when their daily count is reached.</small></section></div>`+
         `<section data-event-visibility>${check("__show_after","Become visible at a set time",Boolean(t.visible_after))}<div data-visibility-time>${field("visible_after","Visible after",t.visible_after || '18:00',"time")}</div><small class="muted">On today’s planner, hide the sticky button until this time.</small></section>`+
         textarea("options_text","Optional values",(t.options || []).join(', '))+
         (task?`<div class="entry-actions">${button('Delete event','delete-task',t.id,'secondary danger')}</div>`:''),
@@ -817,7 +817,7 @@ async function logEvent(task: Row, slot?: string, manual=false) {
         if(!id) return;
         let selected=task.options?.[0] || "";
         const openEditor=()=>dialog("Edit log entry",
-            `<span hidden data-entry-date="${esc(logDate)}"></span><div class="entry-identity" data-quantity="1">${esc(task.name)}</div>`+
+            `<span hidden data-entry-date="${esc(logDate)}"></span><div class="entry-identity" ${task.allow_quantity ? 'data-quantity="1"' : ''}>${esc(task.name)}</div>`+
             field("occurred_at","Time",clickedTime,"time",true)+
             (task.options?.length ? select("value","Value",task.options.map((v:string)=>[v,v]),selected) : "")+
             textarea("notes","Entry text")+locationFields(),
@@ -1032,7 +1032,7 @@ async function action(action: string, id: string, slot?: string) {
             }
             dialog(
                 "Edit log entry",
-                `<span hidden data-entry-date="${esc(blockDate(block))}"></span>${block.task_event ? `<div class="entry-identity" ${block.task_event.task_definition_id ? `data-quantity="${Number(block.task_event.quantity ?? 1)}"` : ""}>${esc(block.task_event.task_name || "Event")}</div>` : ""}<div class="entry-actions">${button(block.is_hidden ? "Show" : "Hide", "hide-block", block.id)}${button("Delete", "delete-block", block.id, "secondary danger")}</div>` + textarea(
+                `<span hidden data-entry-date="${esc(blockDate(block))}"></span>${block.task_event ? `<div class="entry-identity" ${view.tasks.find((t:Row)=>String(t.id)===String(block.task_event.task_definition_id))?.allow_quantity ? `data-quantity="${Number(block.task_event.quantity ?? 1)}"` : ""}>${esc(block.task_event.task_name || "Event")}</div>` : ""}<div class="entry-actions">${button(block.is_hidden ? "Show" : "Hide", "hide-block", block.id)}${button("Delete", "delete-block", block.id, "secondary danger")}</div>` + textarea(
                     block.task_event ? "notes" : "content",
                     "Entry text",
                     block.content,

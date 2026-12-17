@@ -158,7 +158,7 @@ class DesktopSyncTest extends TestCase
     public function test_immediate_event_edits_keep_one_entry_and_its_scheduled_slot(): void
     {
         $user = $this->account();
-        $task = $user->taskDefinitions()->create(['name' => 'Walk', 'color' => '#4f46e5', 'recurrence_type' => 'daily', 'is_active' => true, 'daily_default_count' => 1, 'scheduled_times' => ['11:00'], 'options' => ['Short', 'Long']]);
+        $task = $user->taskDefinitions()->create(['name' => 'Walk', 'allow_quantity' => true, 'color' => '#4f46e5', 'recurrence_type' => 'daily', 'is_active' => true, 'daily_default_count' => 1, 'scheduled_times' => ['11:00'], 'options' => ['Short', 'Long']]);
         $push = function ($kind, $data, $target = null) {
             return $this->postJson('/api/mobile/sync', ['operations' => [[
                 'id' => (string) Str::uuid(), 'kind' => $kind, 'target_id' => $target,

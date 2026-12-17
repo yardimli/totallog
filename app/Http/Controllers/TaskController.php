@@ -110,6 +110,7 @@ class TaskController extends Controller
             'scheduled_times' => 'nullable|array|max:24',
             'scheduled_times.*' => [\App\Support\DayTime::RULE],
             'visible_after' => ['nullable', \App\Support\DayTime::RULE],
+            'allow_quantity' => 'sometimes|boolean',
             'daily_default_count' => 'nullable|integer|min:1|max:999',
         ]);
         $options = collect(preg_split('/[\r\n,]+/', $data['options_text'] ?? ''))->map(fn ($v) => trim($v))->filter()->unique()->values()->all();
@@ -134,6 +135,7 @@ class TaskController extends Controller
             'name' => $data['name'],
             'emoji' => filled($data['emoji'] ?? null) ? $data['emoji'] : TaskDefinition::DEFAULT_EMOJI,
             'color' => strtolower($data['color']),
+            ...$request->only('allow_quantity'),
             'is_sticky' => $request->boolean('is_sticky'),
             'daily_default_count' => $data['daily_default_count'] ?? 1,
             'recurrence_type' => $data['recurrence_type'],

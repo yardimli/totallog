@@ -277,6 +277,7 @@ function renderTaskButton(task, scheduledTime = null, {bubble = false} = {}) {
     button.style.backgroundColor = task.color;
     button.style.color = task.text_color;
     button.dataset.taskEvent = task.event_url;
+    button.dataset.allowQuantity = task.allow_quantity ? '1' : '0';
     if (scheduledTime) button.dataset.scheduledTime = scheduledTime;
     if (bubble) button.dataset.stickyEventBubble = '';
     button.dataset.captureLocation = '';
@@ -321,7 +322,7 @@ function renderTimelineItem(item) {
     } else if (block.type === 'sensor_google_calendar') {
         row.dataset.timelineGoogleCalendar = ''; row.dataset.googleCalendarEvent = JSON.stringify(block.calendar_event || {});
     } else {
-        row.dataset.timelineEdit = ''; row.dataset.editKind = block.edit_kind; row.dataset.editQuantity = block.event?.quantity ?? 0; row.dataset.editEventName = block.event?.name || ''; row.dataset.editUrl = block.edit_url; row.dataset.editContent = block.content || ''; row.dataset.editEmoji = block.emoji || ''; row.dataset.editIcon = block.icon_data || ''; row.dataset.editUpdated = block.updated || ''; row.dataset.editLocation = JSON.stringify(block.event?.location || null); row.dataset.hideUrl = block.hide_url; row.dataset.deleteUrl = block.delete_url; row.dataset.isHidden = block.is_hidden ? 'true' : 'false';
+        row.dataset.timelineEdit = ''; row.dataset.editKind = block.edit_kind; row.dataset.editQuantity = block.event?.allow_quantity ? block.event.quantity : 0; row.dataset.editEventName = block.event?.name || ''; row.dataset.editUrl = block.edit_url; row.dataset.editContent = block.content || ''; row.dataset.editEmoji = block.emoji || ''; row.dataset.editIcon = block.icon_data || ''; row.dataset.editUpdated = block.updated || ''; row.dataset.editLocation = JSON.stringify(block.event?.location || null); row.dataset.hideUrl = block.hide_url; row.dataset.deleteUrl = block.delete_url; row.dataset.isHidden = block.is_hidden ? 'true' : 'false';
     }
     if (block.optimistic) row.dataset.pendingCreation = 'true';
     if (block.is_hidden) row.dataset.hiddenPlannerItem = '';
@@ -1736,6 +1737,7 @@ function configureEventDefinition(data = null) {
     form.querySelector('[name="month_days_text"]').value = recurrence.value === 'monthly' ? days.join(', ') : '';
     form.querySelector('[name="options_text"]').value = data?.options_text || '';
     form.querySelector('[name="daily_default_count"]').value = data?.daily_default_count || 1;
+    form.querySelector('[type="checkbox"][name="allow_quantity"]').checked = Boolean(data?.allow_quantity);
     form.querySelector('[name="is_sticky"]').checked = Boolean(data?.is_sticky);
     const visibleAfter = form.querySelector('[name="visible_after"]');
     const visibleAfterToggle = form.querySelector('[data-visible-after-toggle]');
@@ -1919,7 +1921,7 @@ document.addEventListener('input', event => {
     if (event.target.matches('[data-event-quantity]')) paintEventQuantity(event.target);
 });
 
-function configureComposer({time, quantity = 1, mode = 'create', kind = 'block', eventName = '', action = '', content = '', emoji = '📝', iconData = '', updated = '', hideUrl = '', deleteUrl = '', isHidden = false, location = null, pendingEventId = '', isNew = false} = {}) {
+function configureComposer({time, quantity = 0, mode = 'create', kind = 'block', eventName = '', action = '', content = '', emoji = '📝', iconData = '', updated = '', hideUrl = '', deleteUrl = '', isHidden = false, location = null, pendingEventId = '', isNew = false} = {}) {
     const root = document.querySelector('[data-overlay="composer"]');
     const timeInput = root?.querySelector('[data-composer-time]');
     const form = root?.querySelector('[data-composer-note-form]');
@@ -2090,13 +2092,13 @@ function findPendingBlockItem(state, pendingEventId) {
     return state.timeline.find(item => item.kind === 'block' && item.block?.client_id === pendingEventId);
 }
 
-function addOptimisticTimelineBlock(state, {id, time, emoji, iconData = '', content, kind = 'text', editUrl = '', hideUrl = '', deleteUrl = '', eventName = '', selectedValue = ''}) {
+function addOptimisticTimelineBlock(state, {id, time, emoji, iconData = '', content, kind = 'text', editUrl = '', hideUrl = '', deleteUrl = '', eventName = '', allowQuantity = false, selectedValue = ''}) {
     const item = {
         kind:'block', time,
         block:{
             id, client_id:id, type:kind === 'event' ? 'event' : 'text', emoji, icon_data:iconData, content, is_hidden:false, updated:'syncing', optimistic:true,
             edit_kind:kind === 'event' ? 'event' : 'block', edit_url:editUrl, hide_url:hideUrl, delete_url:deleteUrl,
-            event:kind === 'event' ? {name:eventName, quantity:1, value:selectedValue || null, location:null} : null,
+            event:kind === 'event' ? {name:eventName, quantity:1, allow_quantity:allowQuantity, value:selectedValue || null, location:null} : null,
             attachments:[], browsing_domains:[], mobile_browsing_domains:[], github_events:[], calendar_event:null,
         },
     };
@@ -2521,6 +2523,7 @@ document.addEventListener('click', async e => {
                 kind:'event',
                 editUrl:eventUrl,
                 eventName:taskName,
+                allowQuantity:task.dataset.allowQuantity === '1',
                 selectedValue:value || '',
             });
             state.timeline = state.timeline.filter(item => {
@@ -2543,6 +2546,7 @@ document.addEventListener('click', async e => {
             content:'',
             emoji:taskEmoji,
             iconData:taskIcon,
+            quantity:task.dataset.allowQuantity === '1' ? 1 : 0,
             pendingEventId:optimisticId,
             isNew:true,
         });

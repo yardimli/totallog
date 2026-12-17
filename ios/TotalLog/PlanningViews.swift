@@ -41,6 +41,7 @@ struct DefinitionEditor: View {
     @State private var weekdays: Set<Int> = []
     @State private var monthDays = ""
     @State private var times = ""
+    @State private var allowQuantity = false
     @State private var sticky = false
     @State private var visibleAfter = ""
     @State private var count = 1
@@ -55,6 +56,7 @@ struct DefinitionEditor: View {
                 if recurrence == "weekly" { ForEach(1...7, id: \.self) { day in Toggle(["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"][day - 1], isOn: Binding(get: { weekdays.contains(day) }, set: { if $0 { weekdays.insert(day) } else { weekdays.remove(day) } })) } }
                 if recurrence == "monthly" { TextField("Days, e.g. 1,15,28", text: $monthDays).keyboardType(.numbersAndPunctuation) }
                 LogTimeSlots(value: $times)
+                Toggle("Allow multiple counts per entry", isOn: $allowQuantity)
                 Toggle("Sticky event", isOn: $sticky)
                 if sticky {
                     Toggle("Become visible at a set time", isOn: Binding(get: { !visibleAfter.isEmpty }, set: { visibleAfter = $0 ? "09:00" : "" }))
@@ -66,13 +68,13 @@ struct DefinitionEditor: View {
             .onAppear {
                 guard !record.isEmpty else { return }
                 icon = record.text("icon_data"); name = record.text("name"); emoji = record.text("emoji"); color = Color(logHex: record.text("color")).logHex
-                options = record.list("options").joined(separator: ","); recurrence = record.text("recurrence_type"); weekdays = Set(record.list("recurrence_days").compactMap(Int.init)); monthDays = record.list("recurrence_days").joined(separator: ","); times = record.list("scheduled_times").joined(separator: ","); sticky = record.flag("is_sticky"); visibleAfter = record.text("visible_after"); count = Int(record.text("daily_default_count")) ?? 1
+                options = record.list("options").joined(separator: ","); recurrence = record.text("recurrence_type"); weekdays = Set(record.list("recurrence_days").compactMap(Int.init)); monthDays = record.list("recurrence_days").joined(separator: ","); times = record.list("scheduled_times").joined(separator: ","); allowQuantity = record.flag("allow_quantity"); sticky = record.flag("is_sticky"); visibleAfter = record.text("visible_after"); count = Int(record.text("daily_default_count")) ?? 1
             }
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }; ToolbarItem(placement: .confirmationAction) { Button("Save") { save() }.disabled(name.trimmingCharacters(in: .whitespaces).isEmpty) } }
             .confirmationDialog("Delete event definition?", isPresented: $deleting) { Button("Delete", role: .destructive) { if store.enqueue("tasks.delete", target: record.recordID, data: [:]) { dismiss() } } }
     }
     func save() {
-        let data: Record = ["icon_data": icon.isEmpty ? .null : .string(icon), "remove_icon": .bool(removeIcon), "name": .string(name), "emoji": .string(emoji), "color": .string(color), "options_text": .string(options), "recurrence_type": .string(recurrence), "weekdays": .array(weekdays.sorted().map { .number(Double($0)) }), "month_days_text": .string(monthDays), "scheduled_times_text": .string(times), "is_sticky": .bool(sticky), "visible_after": visibleAfter.isEmpty ? .null : .string(visibleAfter), "daily_default_count": .number(Double(count))]
+        let data: Record = ["icon_data": icon.isEmpty ? .null : .string(icon), "remove_icon": .bool(removeIcon), "name": .string(name), "emoji": .string(emoji), "color": .string(color), "options_text": .string(options), "recurrence_type": .string(recurrence), "weekdays": .array(weekdays.sorted().map { .number(Double($0)) }), "month_days_text": .string(monthDays), "scheduled_times_text": .string(times), "allow_quantity": .bool(allowQuantity), "is_sticky": .bool(sticky), "visible_after": visibleAfter.isEmpty ? .null : .string(visibleAfter), "daily_default_count": .number(Double(count))]
         if store.enqueue(record.isEmpty ? "tasks.create" : "tasks.update", target: record.isEmpty ? nil : record.recordID, data: data) { dismiss() }
     }
 }

@@ -135,13 +135,17 @@ struct LogEditor: View {
     @Environment(\.dismiss) var dismiss
     var day: Date
     var block: Record = [:]
+    private var allowsQuantity: Bool {
+        guard let id = block["task_event"]?.object.text("task_definition_id"), !id.isEmpty else { return false }
+        return store.records("tasks").first { $0.recordID == store.resolved(id) }?.flag("allow_quantity") ?? false
+    }
     @State private var content = ""
     @State private var emoji = "📝"
     @State private var time = Date()
     @State private var quantity = 1.0
     var body: some View {
         Form {
-            Section { EventTimeRow(time: $time, quantity: $quantity, showCount: !(block["task_event"]?.object.text("task_definition_id") ?? "").isEmpty) }
+            Section { EventTimeRow(time: $time, quantity: $quantity, showCount: allowsQuantity) }
             if let event = block["task_event"]?.object, !event.isEmpty { Section { HStack { RecordIcon(record: block); Text(event.text("task_name")).font(.headline) } } }
             Section("What happened?") { TextEditor(text: $content).frame(minHeight: 220) }
             Section("Appearance") { TextField("Emoji", text: $emoji) }
@@ -152,7 +156,8 @@ struct LogEditor: View {
                 ToolbarItem(placement: .confirmationAction) { Button(block.isEmpty ? "Save" : "Close") {
                     var data: Record = ["content": .string(content), "emoji": .string(emoji), "occurred_at": .string(Dates.time(time))]
                     let isEvent = block.text("type") == "event"
-                    if isEvent { data["quantity"] = .number(quantity); data["notes"] = data.removeValue(forKey: "content") }
+                    if allowsQuantity { data["quantity"] = .number(quantity) }
+                    if isEvent { data["notes"] = data.removeValue(forKey: "content") }
                     if block.isEmpty { data["type"] = .string("text"); data["log_date"] = .string(Dates.day(day)) }
                     let target = isEvent ? block["task_event"]?.object.recordID : block.recordID
                     if store.enqueue(block.isEmpty ? "blocks.create" : isEvent ? "events.update" : "blocks.update", target: block.isEmpty ? nil : target, data: data) { dismiss() }
@@ -171,7 +176,7 @@ struct RecordEventView: View {
     @State private var quantity = 1.0
     var body: some View {
         Form {
-            Section { EventTimeRow(time: $time, quantity: $quantity, showCount: true) }
+            Section { EventTimeRow(time: $time, quantity: $quantity, showCount: definition.flag("allow_quantity")) }
             Section { HStack { RecordIcon(record: definition); Text(definition.text("name")).font(.title2) }; Text(day, style: .date) }
             if !definition.list("options").isEmpty { Picker("Value", selection: $value) { Text("Choose…").tag(""); ForEach(definition.list("options"), id: \.self) { Text($0).tag($0) } } }
             if !definition.list("scheduled_times").isEmpty { Picker("Time slot", selection: $slot) { Text("Unscheduled").tag(""); ForEach(definition.list("scheduled_times"), id: \.self) { Text($0).tag($0) } } }

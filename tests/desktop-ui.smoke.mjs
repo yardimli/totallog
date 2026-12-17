@@ -264,6 +264,9 @@ try {
     );
     await page.getByRole("button", { name: "Events", exact: true }).click();
     await page.getByRole("button", { name: "New event", exact: true }).click();
+    const allowQuantity = page.getByLabel("Allow multiple counts per entry");
+    assert.equal(await allowQuantity.isChecked(), false);
+    await allowQuantity.check();
     await page.getByLabel("Event name", { exact: true }).fill("Stretch");
     await page.getByLabel('Repeats',{exact:true}).selectOption('weekly');
     assert.equal(await page.locator('[data-recurrence="weekly"]').isVisible(),true);
@@ -344,6 +347,7 @@ try {
     const clickTime=await page.evaluate(()=>{const d=new Date();return `${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`;});
     await page.locator('.scheduled-button[data-id="20"][data-slot="11:00"]').click();
     await page.getByRole('dialog').waitFor();
+    assert.equal(await quantitySlider.count(),0);
     assert.equal(await page.evaluate(()=>window.__fixture.operations.at(-1).operation.data.occurred_at),clickTime);
     assert.equal(await page.evaluate(()=>window.__fixture.operations.at(-1).operation.data.scheduled_time),'11:00');
     assert.equal(await page.locator('.scheduled-button[data-id="20"][data-slot="11:00"]').count(),0);

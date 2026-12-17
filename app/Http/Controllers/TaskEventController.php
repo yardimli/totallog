@@ -34,6 +34,7 @@ class TaskEventController extends Controller
         if (! empty($task->options) && ! in_array($data['value'] ?? null, $task->options, true)) {
             abort(422, 'Choose a valid value.');
         }
+        abort_if(! $task->allow_quantity && ($data['quantity'] ?? 1) > 1, 422, 'Multiple counts are disabled for this event.');
         $scheduledTime = $data['scheduled_time'] ?? null;
         if ($scheduledTime !== null && ! in_array($scheduledTime, $task->scheduled_times ?? [], true)) {
             abort(422, 'Choose a valid event time slot.');
@@ -95,6 +96,7 @@ class TaskEventController extends Controller
         }
         $quantityChanged = isset($data['quantity']) && (int) $data['quantity'] !== $event->quantity && $event->task_definition_id;
         if ($quantityChanged) {
+            abort_unless($event->definition?->allow_quantity, 422, 'Multiple counts are disabled for this event.');
             $event->update(['quantity' => $data['quantity']]);
         }
         $updates = ['content' => array_key_exists('notes', $data) ? $data['notes'] : $event->block->content];
